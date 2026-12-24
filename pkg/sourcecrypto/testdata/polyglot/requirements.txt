@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Quantatest Global Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+cryptography==43.0.0
+pycryptodome==3.21.0
+pycrypto==2.6.1
+ecdsa==0.19.0
+liboqs-python==0.10.1
