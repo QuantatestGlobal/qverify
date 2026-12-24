@@ -296,8 +296,9 @@ Inventory annotations use the `quantatest:` prefix, including `kind`, `location`
 | 0 | Clean diff, or the later snapshot improved |
 | 2 | Cryptographic regression |
 | 3 | Tamper or signature failure |
+| 4 | Scan coverage was lost and `--strict-coverage` was set |
 
-Tamper takes precedence over regression.
+Tamper takes precedence over regression. Regression takes precedence over lost coverage. Without `--strict-coverage`, lost coverage is reported and does not change the exit code.
 
 ### 9.4 `qreadiness` Lite `ci-gate`
 
@@ -333,13 +334,16 @@ Mapped control lines are readiness aids. They are not a determination that any r
 
 ### 10.2 `diff` result
 
-The comparison reports three lists:
+The comparison reports four lists:
 
 - Tamper and chain-of-custody anomalies: broken `ML-DSA-87` signature, altered payload hash, mismatched signer fingerprint, non-monotonic timestamp, or missing receipt-chain entry
 - Cryptographic regressions: a hybrid group replaced by a classical group, a newly introduced weak cipher, or a newly expiring certificate
 - Improvements
+- Lost scan coverage: a live target the earlier snapshot scanned that the later snapshot does not list (`missing`) or lists with an error (`scan-failed`)
 
-JSON uses `exit_code`, `outcome`, `tamper`, `regressions`, and `improvements`.
+JSON uses `exit_code`, `outcome`, `tamper`, `regressions`, `improvements`, and `coverage`. `outcome` is `incomplete` when coverage was lost and there is no tamper or regression.
+
+Coverage compares the two snapshots only. It cannot show a target that neither scan was given.
 
 ## 11. Alignment notes
 
