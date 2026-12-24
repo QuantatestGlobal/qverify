@@ -136,6 +136,7 @@ func renderDiffText(d *DiffResult) string {
 	writeChanges(&s, "Tamper and chain-of-custody anomalies", d.Tamper)
 	writeChanges(&s, "Cryptographic regressions", d.Regressions)
 	writeChanges(&s, "Improvements", d.Improvements)
+	writeChanges(&s, "Lost scan coverage", d.Coverage)
 	fmt.Fprintf(&s, "%s\n", d.Limitations)
 	return s.String()
 }
@@ -147,6 +148,7 @@ func renderDiffMarkdown(d *DiffResult) string {
 	writeMDChanges(&s, "Tamper and chain-of-custody anomalies", d.Tamper)
 	writeMDChanges(&s, "Cryptographic regressions", d.Regressions)
 	writeMDChanges(&s, "Improvements", d.Improvements)
+	writeMDChanges(&s, "Lost scan coverage", d.Coverage)
 	fmt.Fprintf(&s, "%s\n", d.Limitations)
 	return s.String()
 }

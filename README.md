@@ -49,6 +49,7 @@ go build -o qreadiness ./cmd/qreadiness
 ./qverify --report cigate-attestation.json
 ./qverify explain --file signed-cbom.json --format markdown
 ./qverify diff --before yesterday.json --after today.json
+./qverify diff --before yesterday.json --after today.json --strict-coverage
 ```
 
 `qverify` reads local files only. A failed signature check exits non-zero.

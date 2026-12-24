@@ -60,6 +60,7 @@ func RunDiff(args []string) int {
 	fs.SetOutput(os.Stderr)
 	before := fs.String("before", "", "earlier snapshot")
 	after := fs.String("after", "", "later snapshot")
+	strict := fs.Bool("strict-coverage", false, "exit 4 when a target scanned before is missing or failed in the later snapshot")
 	format := fs.String("format", FormatText, "text, markdown, or json")
 	if err := fs.Parse(args); err != nil {
 		return ExitUsage
@@ -72,6 +73,9 @@ func RunDiff(args []string) int {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "qverify diff: %v\n", err)
 		return 1
+	}
+	if *strict {
+		diff.RequireCoverage()
 	}
 	text, err := RenderDiff(diff, *format)
 	if err != nil {
