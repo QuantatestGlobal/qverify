@@ -28,6 +28,7 @@ const (
 	ExitUsage      = 2
 	ExitRegression = 2
 	ExitTamper     = 3
+	ExitCoverage   = 4
 
 	KindReport         = "signed-report"
 	KindCutover        = "cutover-receipt"
@@ -97,6 +98,8 @@ type Snapshot struct {
 	Tamper            bool          `json:"tamper"`
 	TamperReasons     []string      `json:"tamper_reasons,omitempty"`
 	VerifyError       string        `json:"verify_error,omitempty"`
+
+	targets []target
 }
 
 // Control is one mapped readiness line. It is not a determination that a
@@ -150,6 +153,7 @@ type DiffResult struct {
 	Regressions  []Change `json:"regressions"`
 	Tamper       []Change `json:"tamper"`
 	Improvements []Change `json:"improvements"`
+	Coverage     []Change `json:"coverage"`
 	Unchanged    []string `json:"unchanged,omitempty"`
 	Limitations  string   `json:"limitations"`
 }

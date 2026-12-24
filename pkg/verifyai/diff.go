@@ -41,6 +41,7 @@ func DiffSnapshots(before, after *Snapshot) *DiffResult {
 		Regressions:  []Change{},
 		Tamper:       []Change{},
 		Improvements: []Change{},
+		Coverage:     []Change{},
 		Limitations:  limitationsText,
 	}
 	if before != nil {
@@ -75,6 +76,7 @@ func DiffSnapshots(before, after *Snapshot) *DiffResult {
 
 	res.Regressions = append(res.Regressions, regressionChanges(before, after)...)
 	res.Improvements = append(res.Improvements, improvementChanges(before, after)...)
+	res.Coverage = append(res.Coverage, coverageChanges(before, after)...)
 
 	switch {
 	case len(res.Tamper) > 0:
@@ -85,9 +87,12 @@ func DiffSnapshots(before, after *Snapshot) *DiffResult {
 		res.Outcome = "regression"
 	default:
 		res.ExitCode = ExitClean
-		if len(res.Improvements) > 0 {
+		switch {
+		case len(res.Coverage) > 0:
+			res.Outcome = "incomplete"
+		case len(res.Improvements) > 0:
 			res.Outcome = "improved"
-		} else {
+		default:
 			res.Outcome = "clean"
 		}
 	}

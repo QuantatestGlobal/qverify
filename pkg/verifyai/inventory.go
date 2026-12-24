@@ -82,6 +82,9 @@ func ingestObject(obj map[string]any, snap *Snapshot, hint string) {
 	if location == "" {
 		location = propertyValue(obj, "quantatest:location", "qscan:path")
 	}
+	if t, ok := scanTarget(obj, location, hint); ok {
+		snap.targets = append(snap.targets, t)
+	}
 	if group != "" || cipher != "" || looksLikeEndpoint(obj, hint) {
 		id := location
 		if id == "" {
