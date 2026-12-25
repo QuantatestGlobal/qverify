@@ -4,6 +4,8 @@
 # qverify and qreadiness Lite
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Go Reference](https://pkg.go.dev/badge/github.com/QuantatestGlobal/qverify.svg)](https://pkg.go.dev/github.com/QuantatestGlobal/qverify)
+[![codecov](https://codecov.io/gh/QuantatestGlobal/qverify/graph/badge.svg)](https://codecov.io/gh/QuantatestGlobal/qverify)
 
 Apache-2.0 open-source tools from Quantatest Global for offline post-quantum evidence checks and shift-left cryptographic inventory.
 
