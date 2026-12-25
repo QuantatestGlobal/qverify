@@ -33,13 +33,17 @@ const (
 	mysqlClientProto      = 0x00000200
 	mysqlClientSecure     = 0x00008000
 	mysqlClientPluginAuth = 0x00080000
+
+	// unparsedDBTarget stands in for a database URL that was not accepted.
+	unparsedDBTarget = "database URL not accepted"
 )
 
 // ProbeDBTLS upgrades a PostgreSQL or MySQL connection to TLS and records
 // the negotiated version, cipher suite, key-exchange group, and certificate
 // metadata. The URL scheme selects the engine: postgres:// or mysql://.
 func ProbeDBTLS(ctx context.Context, rawURL string, timeout time.Duration) Asset {
-	asset := Asset{Kind: "db-tls", Location: rawURL, Name: rawURL}
+	// The URL can hold a password, so it is never copied into the asset.
+	asset := Asset{Kind: "db-tls", Location: unparsedDBTarget, Name: unparsedDBTarget}
 	engine, host, addr, err := parseDBURL(rawURL)
 	if err != nil {
 		asset.Error = err.Error()
@@ -102,7 +106,14 @@ func parseDBURL(raw string) (engine, host, addr string, err error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil {
-		return "", "", "", err
+		// The parser's error text can quote the URL, including the password.
+		return "", "", "", errors.New("database URL could not be parsed; percent-encode special characters in the password")
+	}
+	firstKey, _, _ := strings.Cut(u.RawQuery, "=")
+	if u.User == nil && strings.Contains(u.Path+u.Fragment+firstKey, "@") {
+		// An unescaped "/", "?" or "#" in the password ends the authority early,
+		// so the user name and part of the password would be read as host and port.
+		return "", "", "", errors.New("database URL has an unescaped character before the host; percent-encode special characters in the password")
 	}
 	switch strings.ToLower(u.Scheme) {
 	case "postgres", "postgresql":

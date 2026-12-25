@@ -17,6 +17,7 @@ package scanner
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"net"
 	"strings"
 	"testing"
@@ -43,6 +44,54 @@ func TestProbeMySQLTLS(t *testing.T) {
 		t.Fatalf("mysql tls: %s", asset.Error)
 	}
 	assertDBTLS(t, asset, "mysql")
+}
+
+func TestProbeDBTLSKeepsPasswordOutOfAsset(t *testing.T) {
+	cases := map[string]string{
+		"unsupported scheme":        "postgresql+psycopg2://app:S3cretPw@db.example/app",
+		"invalid escape":            "postgres://app:S3cretPw%zz@db.example/app",
+		"missing scheme":            "app:S3cretPw@db.example/app",
+		"invalid port":              "postgres://app:S3cret/Pw@db.example/app",
+		"slash in password":         "postgres://app:4321/S3cretPw@db.example/app",
+		"question mark in password": "postgres://app:4321?S3cretPw@db.example/app",
+		"hash in password":          "postgres://app:4321#S3cretPw@db.example/app",
+		"missing host":              "postgres://app:S3cretPw@/app",
+		"control character":         "mysql://app:S3cretPw\x7f@db.example/app",
+		"leading space and typo":    " postgress://app:S3cretPw@db.example/app",
+	}
+	for name, raw := range cases {
+		t.Run(name, func(t *testing.T) {
+			asset := ProbeDBTLS(context.Background(), raw, time.Second)
+			if asset.Error == "" {
+				t.Fatal("expected an error")
+			}
+			if asset.Name != unparsedDBTarget || asset.Location != unparsedDBTarget {
+				t.Fatalf("name %q, location %q", asset.Name, asset.Location)
+			}
+			out, err := json.Marshal(asset)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range []string{"S3cret", "4321"} {
+				if strings.Contains(string(out), secret) {
+					t.Fatalf("asset contains part of the password: %s", out)
+				}
+			}
+		})
+	}
+}
+
+func TestParseDBURLAcceptsEncodedPasswordAndQuery(t *testing.T) {
+	for _, raw := range []string{
+		"postgres://app:S3cret%2FPw%40x@db.example/app",
+		"postgresql://db.example/app?user=app@corp&sslmode=require",
+		"postgres://db.example",
+	} {
+		engine, host, addr, err := parseDBURL(raw)
+		if err != nil || engine != "postgres" || host != "db.example" || addr != "db.example:5432" {
+			t.Fatalf("%s: engine %q, host %q, addr %q, err %v", raw, engine, host, addr, err)
+		}
+	}
 }
 
 func TestProbeTLSLoopback(t *testing.T) {
