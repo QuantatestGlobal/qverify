@@ -1,0 +1,287 @@
+# Copyright (c) 2026 Quantatest Global Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Q Verify and Q Readiness
+description: Run the Quantatest Global Q Readiness CI crypto gate and Q Verify with SHA256 checked binaries. Writes SARIF and CBOM.
+author: Quantatest Global Inc.
+
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  command:
+    description: Command to run. One of ci-gate, scan, source-scan, or verify.
+    required: false
+    default: ci-gate
+  version:
+    description: Release tag to download. Checksums are read from that release's SHA256SUMS.
+    required: false
+    default: v1.0.1
+  path:
+    description: Directory for ci-gate, or source tree for source-scan.
+    required: false
+    default: "."
+  fail-on:
+    description: ci-gate severity that fails the gate. One of critical, high, or medium.
+    required: false
+    default: high
+  scan-path:
+    description: scan directory of certificates and config files.
+    required: false
+    default: ""
+  source:
+    description: scan application source tree to enrich the CBOM.
+    required: false
+    default: ""
+  tls:
+    description: scan TLS endpoints, one host or host:port per line.
+    required: false
+    default: ""
+  ssh:
+    description: scan SSH endpoints, one host or host:port per line.
+    required: false
+    default: ""
+  ikev2:
+    description: scan IKEv2 endpoints, one host or host:port per line.
+    required: false
+    default: ""
+  db-tls:
+    description: scan postgres:// or mysql:// TLS URLs, one per line.
+    required: false
+    default: ""
+  file:
+    description: verify signature bundle JSON for qverify --file.
+    required: false
+    default: ""
+  report:
+    description: verify report, CI gate attestation, or audit-pack manifest JSON for qverify --report.
+    required: false
+    default: ""
+  sarif-file:
+    description: Path where ci-gate writes SARIF 2.1.0 output.
+    required: false
+    default: qreadiness.sarif
+  cbom-file:
+    description: Path where scan or source-scan writes the CycloneDX 1.6 CBOM.
+    required: false
+    default: cbom.json
+  attestation-file:
+    description: Path where ci-gate writes its ML-DSA-87 signed attestation. Set to an empty string to skip it.
+    required: false
+    default: cigate-attestation.json
+  verify-attestation:
+    description: When true, ci-gate checks its attestation offline with qverify --report.
+    required: false
+    default: "true"
+  fail-on-findings:
+    description: When true, the step fails if ci-gate exits 2. When false, the exit code is recorded in the exit-code output and the step passes.
+    required: false
+    default: "true"
+
+outputs:
+  sarif-file:
+    description: Path to the SARIF file written by ci-gate. Empty for other commands.
+    value: ${{ steps.run.outputs.sarif-file }}
+  cbom-file:
+    description: Path to the CBOM file written by scan or source-scan. Empty for other commands.
+    value: ${{ steps.run.outputs.cbom-file }}
+  attestation-file:
+    description: Path to the signed attestation written by ci-gate. Empty when skipped or for other commands.
+    value: ${{ steps.run.outputs.attestation-file }}
+  exit-code:
+    description: Exit code of the CLI command. For ci-gate, 0 is pass, 2 is a finding at or above fail-on or a usage error, and 1 is an operational error.
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download, verify, and run
+      id: run
+      shell: bash
+      env:
+        QV_COMMAND: ${{ inputs.command }}
+        QV_VERSION: ${{ inputs.version }}
+        QV_PATH: ${{ inputs.path }}
+        QV_FAIL_ON: ${{ inputs.fail-on }}
+        QV_SCAN_PATH: ${{ inputs.scan-path }}
+        QV_SOURCE: ${{ inputs.source }}
+        QV_TLS: ${{ inputs.tls }}
+        QV_SSH: ${{ inputs.ssh }}
+        QV_IKEV2: ${{ inputs.ikev2 }}
+        QV_DB_TLS: ${{ inputs.db-tls }}
+        QV_FILE: ${{ inputs.file }}
+        QV_REPORT: ${{ inputs.report }}
+        QV_SARIF_FILE: ${{ inputs.sarif-file }}
+        QV_CBOM_FILE: ${{ inputs.cbom-file }}
+        QV_ATTESTATION_FILE: ${{ inputs.attestation-file }}
+        QV_VERIFY_ATTESTATION: ${{ inputs.verify-attestation }}
+        QV_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+      run: |
+        set -euo pipefail
+
+        case "$QV_COMMAND" in
+          ci-gate|scan|source-scan|verify) ;;
+          *) echo "qverify action: command must be ci-gate, scan, source-scan, or verify" >&2; exit 2 ;;
+        esac
+        case "$QV_FAIL_ON" in
+          critical|high|medium) ;;
+          *) echo "qverify action: fail-on must be critical, high, or medium" >&2; exit 2 ;;
+        esac
+        if ! printf '%s' "$QV_VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "qverify action: version must be a release tag such as v1.0.1" >&2
+          exit 2
+        fi
+
+        os="$(uname -s)"
+        arch="$(uname -m)"
+        ext=""
+        case "$os" in
+          Linux) os_name="linux" ;;
+          Darwin) os_name="darwin" ;;
+          MINGW*|MSYS*|CYGWIN*|Windows_NT) os_name="windows"; ext=".exe" ;;
+          *) echo "qverify action: unsupported operating system: $os" >&2; exit 1 ;;
+        esac
+        case "$arch" in
+          x86_64|amd64|AMD64) arch_name="amd64" ;;
+          aarch64|arm64|ARM64) arch_name="arm64" ;;
+          *) echo "qverify action: unsupported architecture: $arch" >&2; exit 1 ;;
+        esac
+        if [ "$os_name" = "windows" ] && [ "$arch_name" != "amd64" ]; then
+          echo "qverify action: Windows release binaries are published for amd64" >&2
+          exit 1
+        fi
+
+        work="${RUNNER_TEMP:-$(mktemp -d)}"
+        bindir="$work/quantatest-qverify-$QV_VERSION"
+        mkdir -p "$bindir"
+        base="https://github.com/QuantatestGlobal/qverify/releases/download/$QV_VERSION"
+
+        qverify_asset="qverify-$os_name-$arch_name$ext"
+        qreadiness_asset="qreadiness-$os_name-$arch_name$ext"
+
+        curl -fsSL --retry 3 -o "$bindir/SHA256SUMS" "$base/SHA256SUMS"
+        curl -fsSL --retry 3 -o "$bindir/$qverify_asset" "$base/$qverify_asset"
+        curl -fsSL --retry 3 -o "$bindir/$qreadiness_asset" "$base/$qreadiness_asset"
+
+        (
+          cd "$bindir"
+          for asset in "$qverify_asset" "$qreadiness_asset"; do
+            if ! grep -Eq "^[0-9a-f]{64}  $asset\$" SHA256SUMS; then
+              echo "qverify action: $asset is not listed in SHA256SUMS for $QV_VERSION" >&2
+              exit 1
+            fi
+          done
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c SHA256SUMS --ignore-missing
+          else
+            shasum -a 256 -c SHA256SUMS --ignore-missing
+          fi
+        )
+
+        chmod +x "$bindir/$qverify_asset" "$bindir/$qreadiness_asset"
+        qverify="$bindir/$qverify_asset"
+        qreadiness="$bindir/$qreadiness_asset"
+        "$qverify" --version
+        "$qreadiness" version
+
+        out() {
+          if [ -n "${GITHUB_OUTPUT:-}" ]; then
+            printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+          fi
+          printf 'qverify action: output %s=%s\n' "$1" "$2"
+        }
+
+        abs() {
+          case "$1" in
+            /*|[A-Za-z]:*) printf '%s\n' "$1" ;;
+            *) printf '%s/%s\n' "$(pwd)" "$1" ;;
+          esac
+        }
+
+        code=0
+        case "$QV_COMMAND" in
+          ci-gate)
+            set +e
+            "$qreadiness" ci-gate --path "$QV_PATH" --fail-on "$QV_FAIL_ON" --format text
+            code=$?
+            set -e
+            if [ "$code" -eq 1 ]; then
+              out exit-code "$code"
+              exit 1
+            fi
+            set +e
+            "$qreadiness" ci-gate --path "$QV_PATH" --fail-on "$QV_FAIL_ON" --format sarif > "$QV_SARIF_FILE"
+            sarif_code=$?
+            set -e
+            if [ "$sarif_code" -ne 0 ] && [ "$sarif_code" -ne 2 ]; then
+              out exit-code "$sarif_code"
+              exit "$sarif_code"
+            fi
+            out sarif-file "$(abs "$QV_SARIF_FILE")"
+            if [ -n "$QV_ATTESTATION_FILE" ]; then
+              set +e
+              "$qreadiness" ci-gate --path "$QV_PATH" --fail-on "$QV_FAIL_ON" --format json --attestation-out "$QV_ATTESTATION_FILE" > /dev/null
+              att_code=$?
+              set -e
+              if [ "$att_code" -ne 0 ] && [ "$att_code" -ne 2 ]; then
+                out exit-code "$att_code"
+                exit "$att_code"
+              fi
+              out attestation-file "$(abs "$QV_ATTESTATION_FILE")"
+              if [ "$QV_VERIFY_ATTESTATION" = "true" ]; then
+                "$qverify" --report "$QV_ATTESTATION_FILE"
+              fi
+            fi
+            ;;
+          scan)
+            args=(scan --out "$QV_CBOM_FILE")
+            [ -n "$QV_SCAN_PATH" ] && args+=(--scan-path "$QV_SCAN_PATH")
+            [ -n "$QV_SOURCE" ] && args+=(--source "$QV_SOURCE")
+            while IFS= read -r t; do [ -n "$t" ] && args+=(--tls "$t"); done <<< "$QV_TLS"
+            while IFS= read -r t; do [ -n "$t" ] && args+=(--ssh "$t"); done <<< "$QV_SSH"
+            while IFS= read -r t; do [ -n "$t" ] && args+=(--ikev2 "$t"); done <<< "$QV_IKEV2"
+            while IFS= read -r t; do [ -n "$t" ] && args+=(--db-tls "$t"); done <<< "$QV_DB_TLS"
+            if [ "${#args[@]}" -eq 3 ]; then
+              echo "qverify action: scan needs scan-path, source, tls, ssh, ikev2, or db-tls" >&2
+              exit 2
+            fi
+            set +e
+            "$qreadiness" "${args[@]}"
+            code=$?
+            set -e
+            [ "$code" -eq 0 ] && out cbom-file "$(abs "$QV_CBOM_FILE")"
+            ;;
+          source-scan)
+            set +e
+            "$qreadiness" source-scan --path "$QV_PATH" --cbom-out "$QV_CBOM_FILE"
+            code=$?
+            set -e
+            [ "$code" -eq 0 ] && out cbom-file "$(abs "$QV_CBOM_FILE")"
+            ;;
+          verify)
+            if [ -n "$QV_REPORT" ]; then
+              set +e
+              "$qverify" --report "$QV_REPORT"
+              code=$?
+              set -e
+            elif [ -n "$QV_FILE" ]; then
+              set +e
+              "$qverify" --file "$QV_FILE"
+              code=$?
+              set -e
+            else
+              echo "qverify action: verify needs file or report" >&2
+              exit 2
+            fi
+            ;;
+        esac
+
+        out exit-code "$code"
+        if [ "$code" -ne 0 ]; then
+          if [ "$QV_COMMAND" = "ci-gate" ] && [ "$code" -eq 2 ] && [ "$QV_FAIL_ON_FINDINGS" = "false" ]; then
+            echo "qverify action: ci-gate reported findings at or above $QV_FAIL_ON; fail-on-findings is false"
+            exit 0
+          fi
+          exit "$code"
+        fi
