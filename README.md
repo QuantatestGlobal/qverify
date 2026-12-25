@@ -3,6 +3,8 @@
 
 # qverify and qreadiness Lite
 
+[![Release](https://img.shields.io/github/v/release/QuantatestGlobal/qverify?color=1d4ed8)](https://github.com/QuantatestGlobal/qverify/releases/latest)
+[![CI](https://github.com/QuantatestGlobal/qverify/actions/workflows/ci.yml/badge.svg)](https://github.com/QuantatestGlobal/qverify/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Go Reference](https://pkg.go.dev/badge/github.com/QuantatestGlobal/qverify.svg)](https://pkg.go.dev/github.com/QuantatestGlobal/qverify)
 [![codecov](https://codecov.io/gh/QuantatestGlobal/qverify/graph/badge.svg)](https://codecov.io/gh/QuantatestGlobal/qverify)
