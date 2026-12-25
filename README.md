@@ -36,6 +36,76 @@ go install github.com/QuantatestGlobal/qverify/cmd/qverify@latest
 go install github.com/QuantatestGlobal/qverify/cmd/qreadiness@latest
 ```
 
+## GitHub Action
+
+The root `action.yml` runs the `v1.0.1` release binaries. It downloads `qverify` and `qreadiness` for the runner platform, checks both against that release's `SHA256SUMS`, and stops if a checksum does not match.
+
+```yaml
+- uses: QuantatestGlobal/qverify@v1
+  with:
+    path: .
+```
+
+By default the action runs `qreadiness ci-gate --path . --fail-on high`, writes SARIF 2.1.0 to `qreadiness.sarif`, writes an `ML-DSA-87` signed attestation to `cigate-attestation.json`, and checks that attestation with `qverify --report`. The step fails when `ci-gate` exits `2`, which means a finding at or above `fail-on`.
+
+```yaml
+name: pqc-gate
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  cigate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: qgate
+        uses: QuantatestGlobal/qverify@v1
+        with:
+          path: .
+          fail-on: high
+          fail-on-findings: "false"
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: ${{ steps.qgate.outputs.sarif-file }}
+      - name: Fail when the gate reports findings
+        if: steps.qgate.outputs.exit-code != '0'
+        run: exit 1
+```
+
+| Input | Default | Purpose |
+| --- | --- | --- |
+| `command` | `ci-gate` | `ci-gate`, `scan`, `source-scan`, or `verify`. |
+| `version` | `v1.0.1` | Release tag to download and check against its `SHA256SUMS`. |
+| `path` | `.` | Directory for `ci-gate`, or source tree for `source-scan`. |
+| `fail-on` | `high` | `critical`, `high`, or `medium`. |
+| `scan-path`, `source`, `tls`, `ssh`, `ikev2`, `db-tls` | empty | Targets for `scan`. Endpoint inputs take one target per line. |
+| `file`, `report` | empty | Artifact for `verify`, passed to `qverify --file` or `qverify --report`. |
+| `sarif-file` | `qreadiness.sarif` | SARIF output path for `ci-gate`. |
+| `cbom-file` | `cbom.json` | CycloneDX 1.6 CBOM output path for `scan` and `source-scan`. |
+| `attestation-file` | `cigate-attestation.json` | Signed attestation path for `ci-gate`. Empty skips it. |
+| `verify-attestation` | `true` | Check the `ci-gate` attestation with `qverify --report`. |
+| `fail-on-findings` | `true` | Set to `false` to keep the step passing and read the result from the `exit-code` output. |
+
+Outputs: `sarif-file`, `cbom-file`, `attestation-file`, and `exit-code`.
+
+The `@v1` tag is created when this action is released. Until then, pin `uses:` to a commit SHA on `main`.
+
+## Homebrew
+
+A Homebrew formula for the `v1.0.1` macOS and Linux release binaries is prepared for a `QuantatestGlobal/homebrew-tap` tap. After that tap is published:
+
+```bash
+brew install quantatestglobal/tap/qverify
+qverify --version
+qreadiness version
+```
+
+The formula installs both `qverify` and `qreadiness`.
+
 ## Build from source
 
 ```bash
