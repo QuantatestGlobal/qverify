@@ -16,7 +16,7 @@
 package version
 
 // Version is the pilot build identifier. It is the module version string.
-const Version = "1.0.0"
+const Version = "1.0.1"
 
 // Product is the distribution name.
 const Product = "qverify"
