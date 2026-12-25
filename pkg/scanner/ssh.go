@@ -37,13 +37,14 @@ const (
 // string, and parses SSH_MSG_KEXINIT. The probe does not authenticate and
 // does not finish key exchange.
 func ProbeSSH(ctx context.Context, endpoint string, timeout time.Duration) Asset {
-	asset := Asset{Kind: "ssh", Protocol: "ssh", Location: endpoint, Name: endpoint}
+	asset := Asset{Kind: "ssh", Protocol: "ssh", Location: unparsedEndpoint, Name: unparsedEndpoint}
 	_, addr, err := splitHostPort(endpoint, "22")
 	if err != nil {
 		asset.Error = err.Error()
 		return asset
 	}
 	asset.Location = addr
+	asset.Name = endpointName(endpoint)
 	ctx, cancel := withTimeout(ctx, timeout)
 	defer cancel()
 

@@ -27,13 +27,14 @@ import (
 // Certificate verification is skipped so an inventory probe can record
 // algorithm choice on a name that does not match the certificate.
 func ProbeTLS(ctx context.Context, endpoint string, timeout time.Duration) Asset {
-	asset := Asset{Kind: "tls", Protocol: "tls", Location: endpoint, Name: endpoint}
+	asset := Asset{Kind: "tls", Protocol: "tls", Location: unparsedEndpoint, Name: unparsedEndpoint}
 	host, addr, err := splitHostPort(endpoint, "443")
 	if err != nil {
 		asset.Error = err.Error()
 		return asset
 	}
 	asset.Location = addr
+	asset.Name = endpointName(endpoint)
 	ctx, cancel := withTimeout(ctx, timeout)
 	defer cancel()
 	state, err := handshakeTLS(ctx, addr, host, timeout)

@@ -70,13 +70,14 @@ const (
 // and RFC 9370 additional key-exchange transforms. It does not complete
 // IKE_AUTH.
 func ProbeIKEv2(ctx context.Context, endpoint string, timeout time.Duration) Asset {
-	asset := Asset{Kind: "ikev2", Protocol: "ikev2", Location: endpoint, Name: endpoint}
+	asset := Asset{Kind: "ikev2", Protocol: "ikev2", Location: unparsedEndpoint, Name: unparsedEndpoint}
 	_, addr, err := splitHostPort(endpoint, "500")
 	if err != nil {
 		asset.Error = err.Error()
 		return asset
 	}
 	asset.Location = addr
+	asset.Name = endpointName(endpoint)
 	ctx, cancel := withTimeout(ctx, timeout)
 	defer cancel()
 

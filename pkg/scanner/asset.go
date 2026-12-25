@@ -16,7 +16,7 @@ package scanner
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net"
 	"strings"
 	"time"
@@ -28,6 +28,9 @@ const (
 	ClassUnknown   = "unknown"
 
 	defaultTimeout = 8 * time.Second
+
+	// unparsedEndpoint stands in for an endpoint that was not accepted.
+	unparsedEndpoint = "endpoint not accepted"
 )
 
 // Asset is one discovered cryptographic object. Fields hold algorithm names
@@ -109,6 +112,8 @@ func Run(ctx context.Context, req Request) []Asset {
 	return out
 }
 
+// splitHostPort never quotes the endpoint in an error, since it can hold a
+// password that was pasted in by mistake.
 func splitHostPort(endpoint, defaultPort string) (host, addr string, err error) {
 	ep := strings.TrimSpace(endpoint)
 	ep = strings.TrimPrefix(ep, "tls://")
@@ -116,26 +121,47 @@ func splitHostPort(endpoint, defaultPort string) (host, addr string, err error) 
 	ep = strings.TrimPrefix(ep, "ike://")
 	ep = strings.TrimPrefix(ep, "ikev2://")
 	if ep == "" {
-		return "", "", fmt.Errorf("empty endpoint")
+		return "", "", errors.New("empty endpoint")
+	}
+	if strings.Contains(ep, "@") {
+		// Checked before the path is cut: with a "/" in the password, the user
+		// name and part of the password would be read as host and port.
+		return "", "", errors.New("endpoint must be host[:port] without a user name or password")
 	}
 	if i := strings.Index(ep, "/"); i >= 0 {
 		ep = ep[:i]
+	}
+	if strings.ContainsAny(ep, "?#") {
+		return "", "", errors.New("endpoint must be host[:port] without a query or fragment")
 	}
 	host, port, splitErr := net.SplitHostPort(ep)
 	if splitErr != nil {
 		host = strings.Trim(ep, "[]")
 		if host == "" || strings.Contains(host, " ") {
-			return "", "", fmt.Errorf("invalid endpoint %q", endpoint)
+			return "", "", errors.New("invalid endpoint, want host[:port]")
 		}
 		return host, net.JoinHostPort(host, defaultPort), nil
 	}
 	if host == "" {
-		return "", "", fmt.Errorf("empty host in %q", endpoint)
+		return "", "", errors.New("empty host in endpoint")
 	}
 	if port == "" {
 		port = defaultPort
 	}
 	return host, net.JoinHostPort(host, port), nil
+}
+
+// endpointName returns an accepted endpoint without its path and query, which
+// the probes do not use and which can hold a token.
+func endpointName(endpoint string) string {
+	start := 0
+	if i := strings.Index(endpoint, "://"); i >= 0 {
+		start = i + len("://")
+	}
+	if i := strings.Index(endpoint[start:], "/"); i >= 0 {
+		return endpoint[:start+i]
+	}
+	return endpoint
 }
 
 func withTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
