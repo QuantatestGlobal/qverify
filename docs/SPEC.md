@@ -264,7 +264,7 @@ When a protocol asset also presents a peer certificate, the CBOM emits a second 
 
 ### 7.7 Quantatest properties
 
-Inventory annotations use the `quantatest:` prefix, including `kind`, `location`, `classification`, `protocol`, `version`, `cipher`, `group`, and `error`. These properties are profile extensions. A consumer that ignores unknown properties still sees the CycloneDX 1.6 cryptographic-asset fields.
+Inventory annotations use the `quantatest:` prefix, including `kind`, `location`, `classification`, `protocol`, `version`, `cipher`, `group`, `error`, `status`, and `status-reason`. These properties are profile extensions. A consumer that ignores unknown properties still sees the CycloneDX 1.6 cryptographic-asset fields.
 
 ## 8. CI gate SARIF
 
@@ -298,7 +298,7 @@ Inventory annotations use the `quantatest:` prefix, including `kind`, `location`
 | 3 | Tamper or signature failure |
 | 4 | Scan coverage was lost and `--strict-coverage` was set |
 
-Tamper takes precedence over regression. Regression takes precedence over lost coverage. Without `--strict-coverage`, lost coverage is reported and does not change the exit code.
+Tamper takes precedence over regression. Regression takes precedence over lost coverage. Without `--strict-coverage`, lost coverage is reported and does not change the exit code. A target marked retired with a reason (section 10.2) is not lost coverage.
 
 ### 9.4 `qreadiness` Lite `ci-gate`
 
@@ -342,6 +342,14 @@ The comparison reports four lists:
 - Lost scan coverage: a live target the earlier snapshot scanned that the later snapshot does not list (`missing`) or lists with an error (`scan-failed`)
 
 JSON uses `exit_code`, `outcome`, `tamper`, `regressions`, `improvements`, and `coverage`. `outcome` is `incomplete` when coverage was lost and there is no tamper or regression.
+
+An operator marks a target that was switched off on purpose by keeping its component in the later snapshot, with `quantatest:kind` and `quantatest:location` as before and two more properties: `quantatest:status` with the value `retired`, and `quantatest:status-reason` with a short explanation. The target is then listed in `coverage` with the kind `retired` and the reason, and it does not count as lost coverage.
+
+- With an empty reason, the target is reported as `missing`.
+- If the later snapshot also holds a successful scan of the same target, the retired mark has no effect.
+- Any other `quantatest:status` value is reported as `scan-failed`.
+
+In a signed snapshot, the mark and its reason are covered by the signature. The mark shows that someone declared the target retired. It does not prove that the service is off.
 
 Coverage compares the two snapshots only. It cannot show a target that neither scan was given.
 

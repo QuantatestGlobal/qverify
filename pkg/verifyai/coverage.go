@@ -17,7 +17,13 @@ package verifyai
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
+
+// coverageRetired is the quantatest:status value of a target the operator
+// retired on purpose, and the kind of its coverage entry. It is reported and
+// does not count as lost coverage.
+const coverageRetired = "retired"
 
 // target is one live endpoint a scan tried to reach. A target can be present
 // without an Endpoint, because a failed probe records no group or cipher.
@@ -25,6 +31,21 @@ type target struct {
 	protocol string
 	location string
 	err      string
+	retired  bool
+	reason   string
+}
+
+// rank orders records of the same target. A successful scan shows the target
+// is still live, so it wins over a retired entry. A retired entry wins over a
+// failed probe, because a probe of a retired target is expected to fail.
+func (t target) rank() int {
+	switch {
+	case t.retired:
+		return 1
+	case t.err != "":
+		return 0
+	}
+	return 2
 }
 
 func (t target) key() string { return t.protocol + " " + t.location }
@@ -34,8 +55,24 @@ func (t target) key() string { return t.protocol + " " + t.location }
 func scanTarget(obj map[string]any, location, hint string) (target, bool) {
 	switch kind := propertyValue(obj, "quantatest:kind"); kind {
 	case "tls", "ssh", "ikev2", "db-tls":
-		loc := propertyValue(obj, "quantatest:location")
-		return target{protocol: kind, location: loc, err: propertyValue(obj, "quantatest:error")}, loc != ""
+		t := target{
+			protocol: kind,
+			location: propertyValue(obj, "quantatest:location"),
+			err:      propertyValue(obj, "quantatest:error"),
+		}
+		switch status := propertyValue(obj, "quantatest:status"); status {
+		case "":
+		case coverageRetired:
+			t.retired = true
+			// One line, so a reason cannot add lines to the report.
+			t.reason = strings.Join(strings.Fields(propertyValue(obj, "quantatest:status-reason")), " ")
+		default:
+			// Without this, a misspelled status would read as a successful scan.
+			if t.err == "" {
+				t.err = fmt.Sprintf("unknown quantatest:status %q", status)
+			}
+		}
+		return t, t.location != ""
 	case "":
 	default:
 		return target{}, false
@@ -50,12 +87,13 @@ func scanTarget(obj map[string]any, location, hint string) (target, bool) {
 	return t, true
 }
 
-// indexTargets keeps one entry per target. A successful record wins over a
-// failed one for the same target.
+// indexTargets keeps one entry per target, the one with the highest rank. Of
+// two retired entries, one with a reason wins.
 func indexTargets(list []target) map[string]target {
 	out := map[string]target{}
 	for _, t := range list {
-		if have, ok := out[t.key()]; !ok || have.err != "" {
+		have, ok := out[t.key()]
+		if !ok || t.rank() > have.rank() || (t.rank() == have.rank() && have.reason == "") {
 			out[t.key()] = t
 		}
 	}
@@ -63,12 +101,13 @@ func indexTargets(list []target) map[string]target {
 }
 
 // coverageChanges lists targets the before snapshot scanned and the after
-// snapshot did not. A target that already failed before is not lost.
+// snapshot did not. A target that already failed or was already retired before
+// is not lost. A target retired since then is listed with its reason.
 func coverageChanges(before, after *Snapshot) []Change {
 	var out []Change
 	afterTargets := indexTargets(after.targets)
 	for key, prev := range indexTargets(before.targets) {
-		if prev.err != "" {
+		if prev.err != "" || prev.retired {
 			continue
 		}
 		next, ok := afterTargets[key]
@@ -78,6 +117,18 @@ func coverageChanges(before, after *Snapshot) []Change {
 				Kind:    "missing",
 				Subject: key,
 				Detail:  key + " was scanned in the before snapshot and is not in the after snapshot.",
+			})
+		case next.retired && next.reason == "":
+			out = append(out, Change{
+				Kind:    "missing",
+				Subject: key,
+				Detail:  key + " was scanned in the before snapshot and is marked retired in the after snapshot without a reason.",
+			})
+		case next.retired:
+			out = append(out, Change{
+				Kind:    coverageRetired,
+				Subject: key,
+				Detail:  fmt.Sprintf("%s was scanned in the before snapshot and is marked retired in the after snapshot: %s", key, next.reason),
 			})
 		case next.err != "":
 			out = append(out, Change{
@@ -91,10 +142,22 @@ func coverageChanges(before, after *Snapshot) []Change {
 	return out
 }
 
+// splitCoverage separates lost targets from targets retired on purpose.
+func splitCoverage(list []Change) (lost, retired []Change) {
+	for _, c := range list {
+		if c.Kind == coverageRetired {
+			retired = append(retired, c)
+		} else {
+			lost = append(lost, c)
+		}
+	}
+	return lost, retired
+}
+
 // RequireCoverage makes lost coverage fail a diff that is otherwise clean.
 // Tamper and regression keep their own exit codes.
 func (d *DiffResult) RequireCoverage() {
-	if d.ExitCode == ExitClean && len(d.Coverage) > 0 {
+	if lost, _ := splitCoverage(d.Coverage); d.ExitCode == ExitClean && len(lost) > 0 {
 		d.ExitCode = ExitCoverage
 	}
 }
